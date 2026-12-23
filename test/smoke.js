@@ -2,16 +2,17 @@
 // socket, configuration, provider credentials, projects, or port.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, stat, writeFile, rm } from 'node:fs/promises';
 import { once } from 'node:events';
 import { createServer } from 'node:net';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright-core';
-import { prepare, checkRuns } from './fixture.js';
+import { prepare, checkRuns, simulateDelivery } from './fixture.js';
+import { installPackage } from './package.js';
 
-const bin = process.env.PUSH_TEST_PI_WEB_BIN ?? join(homedir(), '.local/share/pi-web/locked/current/package/dist/bin');
+const simulate = process.argv.includes('--simulate-push');
+const bin = resolve('node_modules/@jmfederico/pi-web/dist/bin');
 const root = await mkdtemp('/tmp/pi-push-');
 const socket = createServer().listen(0, '127.0.0.1');
 await once(socket, 'listening');
@@ -20,7 +21,7 @@ await new Promise(resolve => socket.close(resolve));
 const origin = `http://127.0.0.1:${port}`;
 const env = {
   HOME: root, PATH: process.env.PATH, USER: process.env.USER, SHELL: '/bin/sh',
-  PI_WEB_PI_PACKAGE_DIR: process.env.PI_WEB_PI_PACKAGE_DIR ?? join(homedir(), '.pi/agent/install'),
+  PI_WEB_PI_PACKAGE_DIR: resolve('node_modules/@earendil-works/pi-coding-agent'),
   PI_CODING_AGENT_DIR: join(root, 'agent'), PI_WEB_DATA_DIR: join(root, 'data'),
   PI_WEB_CONFIG: join(root, 'config.json'), PI_WEB_SESSIOND_SOCKET: join(root, 'test.sock'),
   PI_WEB_PORT: String(port), PI_WEB_HOST: '127.0.0.1',
@@ -29,7 +30,9 @@ const services = [];
 let browser, model, logs = '';
 try {
   await mkdir(env.PI_CODING_AGENT_DIR);
-  model = await prepare(root, env.PI_CODING_AGENT_DIR);
+  const pkg = await installPackage(root);
+  if (simulate) await simulateDelivery(root, pkg);
+  model = await prepare(env.PI_CODING_AGENT_DIR, pkg);
   await writeFile(env.PI_WEB_CONFIG, JSON.stringify({ hostAccess: { mode: 'restricted', hosts: [] } }));
   for (const name of ['pi-web-sessiond.sh', 'pi-web-server.sh']) {
     const child = spawn(join(bin, name), [], { env, cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -45,14 +48,28 @@ try {
   }
   const push = manifest?.plugins.find(p => p.id === 'pi-web-push');
   assert.ok(push?.pairedRequestVersion, 'Expected a paired push plugin');
-  console.log('Paired PI WEB plugin loaded');
-  browser = await chromium.launch({ headless: true, channel: 'chrome', args: ['--disable-background-networking'] });
+  const state = await stat(join(env.PI_WEB_DATA_DIR, 'plugin-data/pi-web-push/push.json'));
+  assert.equal(state.mode & 0o777, 0o600);
+  console.log('Paired PI WEB plugin loaded:', simulate ? 'recording sender' : 'unmodified tarball');
+  browser = await chromium.launch({
+    headless: true, channel: process.env.CI ? undefined : 'chrome',
+    args: ['--disable-background-networking'],
+  });
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, permissions: ['notifications'] });
   await context.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   const page = await context.newPage();
   page.on('pageerror', error => console.error(error.message));
   page.setDefaultTimeout(8000);
-  await page.addInitScript(() => {
+  if (simulate) await page.addInitScript(() => {
+    // The Chromium headless shell can report "denied" even after granting a
+    // permission. Model the user gesture and permission alongside PushManager.
+    let permission = 'default';
+    Object.defineProperty(Notification, 'permission', { get: () => permission });
+    Notification.requestPermission = async () => {
+      if (!navigator.userActivation.isActive) throw Error('Expected an enable tap');
+      permission = 'granted';
+      return permission;
+    };
     let sub;
     PushManager.prototype.getSubscription = async () => sub;
     PushManager.prototype.subscribe = async options => {
@@ -74,12 +91,22 @@ try {
   assert.ok(worker, 'Expected an active service worker');
   assert.equal(await worker.evaluate(() => self.registration.scope), `${origin}/pi-web-plugins/pi-web-push/browser/`);
   console.log('Mobile settings, paired request, service worker registration OK');
-  await panel.getByText('Enable notifications').click();
-  await panel.getByText('Send test notification').click();
-  await panel.getByText(/Test accepted/).waitFor();
-  await checkRuns(origin, root);
-  await panel.getByText('Disable on this device').click();
-  await panel.getByText('Off on this device.').waitFor();
+  if (simulate) {
+    await panel.getByText('Enable notifications').click();
+    await panel.getByText('Enabled on this device.').waitFor();
+    await panel.getByText('Close', { exact: true }).click();
+    await page.getByRole('button', { name: 'Show Actions', exact: true }).first().click();
+    await page.getByText('Push notifications', { exact: true }).first().click();
+    await panel.getByText('Enabled on this device.').waitFor();
+    assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 1);
+    await panel.getByText('Send test notification').click();
+    await panel.getByText(/Test accepted/).waitFor();
+    await checkRuns(origin, root);
+    await panel.getByText('Disable on this device').click();
+    await panel.getByText('Off on this device.').waitFor();
+  } else if (process.argv.includes('--screenshot')) {
+    await panel.screenshot({ path: 'docs/notifications.png' });
+  }
   await worker.evaluate(async () => {
     let done;
     const event = new Event('push');
@@ -105,7 +132,11 @@ try {
   console.log('Synthetic input push and click handled (no external delivery)');
 } catch (error) {
   console.error(logs.split('\n').filter(l => /error|failed|invalid|pi-web-push/i.test(l)).map(l => l.slice(0,240)).join('\n'));
-  if (browser) console.error((await browser.contexts()[0]?.pages()[0]?.locator('body').ariaSnapshot())?.slice(0,1000));
+  const page = browser?.contexts()[0]?.pages()[0];
+  if (page) console.error(await page.evaluate(() => ({
+    permission: window.Notification?.permission,
+    status: document.querySelector('.pi-push [role=status]')?.textContent,
+  })));
   throw error;
 } finally {
   model?.close();

@@ -42,7 +42,7 @@ function showSettings(context, signal) {
   // All dynamic status is assigned using textContent, never interpolated HTML.
   dialog.innerHTML = `<link rel="stylesheet" href="${new URL('./style.css', import.meta.url)}">
     <h2 id="push-title">Push notifications</h2>
-    <p>Get alerts for completed runs, errors and requests for input. Message text and project names stay on your Mac.</p>
+    <p>Get alerts for completed runs, errors and requests for input. Alerts never include message text or project names.</p>
     <p role="status">Checking this device…</p>
     <button type="button" class="primary" disabled>Enable notifications</button>
     <button type="button" class="test" hidden>Send test notification</button>
@@ -65,6 +65,9 @@ function showSettings(context, signal) {
   }
 
   let id, reg, key, enabled, sub;
+  function matchesServer() {
+    return sub && String(new Uint8Array(sub.options.applicationServerKey)) === String(key);
+  }
   function update(on) {
     enabled = on;
     localStorage.setItem(enabledKey, String(on));
@@ -97,7 +100,7 @@ function showSettings(context, signal) {
     if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
       throw Error('Permission denied');
     }
-    if (sub && String(new Uint8Array(sub.options.applicationServerKey)) !== String(key)) {
+    if (sub && !matchesServer()) {
       await sub.unsubscribe();
       sub = null;
     }
@@ -119,7 +122,7 @@ function showSettings(context, signal) {
     reg = registration;
     key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
     sub = await reg.pushManager.getSubscription();
-    update(known && Boolean(sub));
+    update(known && Boolean(matchesServer()) && Notification.permission === 'granted');
   });
 }
 

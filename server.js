@@ -5,7 +5,7 @@ import { generateVAPIDKeys, sendNotification } from 'web-push';
 
 // Don't let browser-provided endpoints turn the daemon into a generic HTTP proxy.
 const services = new Set(['web.push.apple.com', 'fcm.googleapis.com', 'updates.push.services.mozilla.com']);
-const devicePattern = /^[a-f0-9-]{36}$/;
+const devicePattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const sessionPattern = /^[a-zA-Z0-9_-]{1,128}$/;
 
 function subscriptionFor(input) {

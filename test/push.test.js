@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, statSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as flush } from 'node:timers/promises';
@@ -130,6 +130,51 @@ test('reject arbitrary destinations and unrecognized notifications', async t => 
   }
   await assert.rejects(call('notify', { kind: 'raw', sessionId: 'a' }));
   await assert.rejects(call('notify', { kind: 'done', sessionId: 'https://other.example' }));
+});
+
+test('device and scope checks bound enrollment without blocking replacement', async t => {
+  const { call, start } = fixture(t);
+  await assert.rejects(start().request({ scope: { kind: 'project' }, operation: 'key' }));
+  await assert.rejects(call('subscribe', { ...device(), id: '-'.repeat(36) }));
+  await assert.rejects(call('subscribe', { ...device(), origin: 'http://notify.example' }));
+  const d = device();
+  await call('subscribe', d);
+  for (let i = 1; i < 16; i++) await call('subscribe', device());
+  await assert.rejects(call('subscribe', device()), /limit/);
+  const replacement = { ...device(), id: d.id };
+  await call('subscribe', replacement);
+  const moved = { ...replacement, id: randomUUID() };
+  await call('subscribe', moved);
+  assert.equal(await call('status', d), false);
+  assert.equal(await call('status', moved), true);
+});
+
+test('existing keys and subscriptions survive upgrades; offline reset revokes all devices', async t => {
+  const { dataDirectory, start } = fixture(t);
+  const file = join(dataDirectory, 'push.json');
+  const keys = generateVAPIDKeys();
+  const d = device();
+  writeFileSync(file, JSON.stringify({ keys, devices: [d] }));
+  const get = (peer, operation) => peer.request({ scope: { kind: 'machine' }, operation, input: { id: d.id } });
+  const upgraded = start();
+  assert.equal(await get(upgraded, 'key'), keys.publicKey);
+  assert.equal(await get(upgraded, 'test'), true);
+  rmSync(file);
+  const reset = start();
+  assert.notEqual(await get(reset, 'key'), keys.publicKey);
+  assert.equal(await get(reset, 'test'), false);
+});
+
+test('a late expiry cannot remove a replacement subscription', async t => {
+  const { promise, reject } = Promise.withResolvers();
+  const { call } = fixture(t, () => promise);
+  const d = device();
+  await call('subscribe', d);
+  const delivery = call('test', d);
+  await call('subscribe', { ...device(), id: d.id });
+  reject(Object.assign(Error('expired'), { statusCode: 404 }));
+  assert.equal(await delivery, false);
+  assert.equal(await call('status', d), true);
 });
 
 test('prune expired endpoints, retain transient failures, redact diagnostics', async t => {

@@ -1,11 +1,28 @@
 {
   "name": "pi-web-push",
   "version": "0.1.0",
-  "description": "Private Web Push alerts for PI WEB sessions",
+  "description": "Opt-in Web Push alerts for PI WEB completions, failures and input requests",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ryok90/pi-web-push.git"
+  },
+  "homepage": "https://github.com/ryok90/pi-web-push#readme",
+  "bugs": "https://github.com/ryok90/pi-web-push/issues",
   "private": true,
   "type": "module",
   "keywords": [
-    "pi-package"
+    "pi-package",
+    "pi-web.dev-plugin",
+    "web-push"
+  ],
+  "files": [
+    "build/extension.js",
+    "server.js",
+    "browser/index.js",
+    "browser/style.css",
+    "browser/worker.js",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "engines": {
     "node": ">=22.19.0"
@@ -29,12 +46,21 @@
   "scripts": {
     "build": "esbuild extension.js --bundle --platform=node --format=esm --target=node22 --outfile=build/extension.js",
     "test": "npm run build && node --test test/*.test.js",
-    "test:smoke": "npm run build && node test/smoke.js"
+    "prepack": "npm run build",
+    "test:package": "node test/package.js",
+    "test:smoke": "node test/smoke.js && node test/smoke.js --simulate-push"
   },
   "dependencies": {
     "web-push": "4.0.0"
   },
+  "overrides": {
+    "@earendil-works/pi-coding-agent": {
+      "semver": "7.8.6",
+      "minimatch": "11.0.22"
+    }
+  },
   "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
     "@jmfederico/pi-web": "1.202612.6",
     "esbuild": "0.28.2",
     "playwright-core": "1.66.1"

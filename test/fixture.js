@@ -1,19 +1,16 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
 // Fake only the provider and the delivery boundary. Pi runs its real agent loop,
 // including a terminating PI WEB tool, and the real companion/backend handshake.
-export async function prepare(root, agent) {
-  const pkg = join(root, 'plugin');
-  await mkdir(pkg);
-  for (const path of ['package.json', 'build', 'browser']) await cp(path, join(pkg, path), { recursive: true });
-  const server = new URL('../server.js', import.meta.url);
+export async function simulateDelivery(root, pkg) {
+  await rename(join(pkg, 'server.js'), join(pkg, 'original.js'));
   await writeFile(join(pkg, 'server.js'), `
-    import { createPeer } from '${server.href}';
+    import { createPeer } from './original.js';
     import { appendFileSync } from 'node:fs';
     export default { apiVersion: 5, name: 'Push notifications', activate(ctx) {
       const peer = createPeer(ctx, async (_, body) => appendFileSync('${root}/received', body+'\\n'));
@@ -23,11 +20,20 @@ export async function prepare(root, agent) {
       } } };
     } };
   `);
+}
+
+export async function prepare(agent, pkg) {
   const model = createServer(async (req, res) => {
     let body = '';
     for await (const chunk of req) body += chunk;
     const last = JSON.parse(body).messages.at(-1);
-    const ask = last.role === 'user' && JSON.stringify(last.content).includes('need-input');
+    const prompt = last.role === 'user' ? JSON.stringify(last.content) : '';
+    if (prompt.includes('model-error')) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: 'Fixture model failure' } }));
+      return;
+    }
+    const ask = prompt.includes('need-input');
     console.log('Local fixture:', last.role, ask ? 'request tool' : 'reply');
     const delta = ask ? { role: 'assistant', tool_calls: [{ index: 0, id: 'call-1', type: 'function',
       function: { name: 'request_human_intervention', arguments: JSON.stringify({ reason: 'Review fixture' }) } }] }
@@ -60,7 +66,7 @@ export async function checkRuns(origin, root) {
   const { id } = await post('sessions', { cwd });
   assert.ok(id, 'Expected a hosted session');
   const expected = [{ kind: 'test' }];
-  for (const [text, kind] of [['finish', 'done'], ['need-input', 'input']]) {
+  for (const [text, kind] of [['finish', 'done'], ['model-error', 'failed'], ['need-input', 'input']]) {
     await post(`sessions/${id}/prompt`, { cwd, text });
     expected.push({ kind, sessionId: id });
     let rows;
@@ -71,5 +77,5 @@ export async function checkRuns(origin, root) {
     }
     assert.deepEqual(rows, expected);
   }
-  console.log('Hosted Pi completion and request for input reached the push sender');
+  console.log('Hosted Pi completion, failure and request for input reached the push sender');
 }
