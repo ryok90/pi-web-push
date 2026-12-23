@@ -42,8 +42,12 @@ function showSettings(context, signal) {
   // All dynamic status is assigned using textContent, never interpolated HTML.
   dialog.innerHTML = `<link rel="stylesheet" href="${new URL('./style.css', import.meta.url)}">
     <h2 id="push-title">Push notifications</h2>
-    <p>Get alerts for completed runs, errors and requests for input. Alerts never include message text or project names.</p>
+    <p>Get alerts for completed runs, errors and requests for input.</p>
     <p role="status">Checking this device…</p>
+    <div class="titles" hidden>
+      <label><input type="checkbox" aria-describedby="push-privacy">Show session name</label>
+      <p id="push-privacy">Session names may reveal private details on your lock screen.</p>
+    </div>
     <button type="button" class="primary" disabled>Enable notifications</button>
     <button type="button" class="test" hidden>Send test notification</button>
     <form method="dialog"><button>Close</button></form>`;
@@ -51,6 +55,8 @@ function showSettings(context, signal) {
   document.body.append(dialog);
   const status = dialog.querySelector('[role=status]');
   const toggle = dialog.querySelector('.primary');
+  const titles = dialog.querySelector('.titles');
+  const showName = titles.querySelector('input');
   const test = dialog.querySelector('.test');
   const close = () => dialog.close();
   dialog.addEventListener('close', () => {
@@ -68,16 +74,17 @@ function showSettings(context, signal) {
   function matchesServer() {
     return sub && String(new Uint8Array(sub.options.applicationServerKey)) === String(key);
   }
-  function update(on) {
+  function update(on, showSessionName = false) {
     enabled = on;
     localStorage.setItem(enabledKey, String(on));
     toggle.textContent = on ? 'Disable on this device' : 'Enable notifications';
-    test.hidden = !on;
+    titles.hidden = test.hidden = !on;
+    showName.checked = on && showSessionName;
     status.textContent = on ? 'Enabled on this device.' : 'Off on this device.';
     window.dispatchEvent(new Event('pi-web-push-change'));
   }
   async function busy(action) {
-    toggle.disabled = test.disabled = true;
+    toggle.disabled = test.disabled = showName.disabled = true;
     try {
       await action();
     } catch {
@@ -85,7 +92,7 @@ function showSettings(context, signal) {
         ? 'Allow notifications for PI WEB in your device settings, then try again.'
         : 'Could not connect. Check your login, network and push permissions, then reopen this panel.';
     } finally {
-      toggle.disabled = test.disabled = !key || !reg;
+      toggle.disabled = test.disabled = showName.disabled = !key || !reg;
     }
   }
   toggle.onclick = () => busy(async () => {
@@ -108,6 +115,16 @@ function showSettings(context, signal) {
     await peer.request('subscribe', { id, origin: location.origin, subscription: sub.toJSON() });
     update(true);
   });
+  showName.onchange = () => busy(async () => {
+    const requested = showName.checked;
+    try {
+      await peer.request('set-title', { id, showSessionName: requested });
+    } catch (error) {
+      showName.checked = !requested;
+      throw error;
+    }
+    status.textContent = showName.checked ? 'Session names shown on this device.' : 'Session names hidden on this device.';
+  });
   test.onclick = () => busy(async () => {
     status.textContent = await peer.request('test', { id })
       ? 'Test accepted by the push service. Check Notification Center.'
@@ -116,13 +133,14 @@ function showSettings(context, signal) {
   void busy(async () => {
     id = localStorage.getItem(deviceKey) || crypto.randomUUID();
     localStorage.setItem(deviceKey, id);
-    const [registration, publicKey, known] = await Promise.all([
-      prepareWorker(), peer.request('key', {}), peer.request('status', { id }),
+    const [registration, publicKey, preferences] = await Promise.all([
+      prepareWorker(), peer.request('key', {}), peer.request('preferences', { id }),
     ]);
     reg = registration;
     key = Uint8Array.from(atob(publicKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
     sub = await reg.pushManager.getSubscription();
-    update(known && Boolean(matchesServer()) && Notification.permission === 'granted');
+    update(preferences.enabled && Boolean(matchesServer()) && Notification.permission === 'granted',
+      preferences.showSessionName);
   });
 }
 

@@ -30,7 +30,16 @@ Check that the package's **PI WEB** switch is on. Follow the restart guidance in
 3. Choose **Send test notification**. Check Notification Center. A successful response means the push service accepted the message, not that your device displayed it.
 4. Start a run and switch away from PI WEB. Tap the notification to return to the session. Your usual sign-in still applies.
 
-![Push notifications settings before enrollment](docs/notifications.png)
+### Use the session name as the title
+
+After enabling notifications, turn on **Show session name** on each device where you want it. It’s off by default, including after upgrading from 0.1. With the setting on, an alert might read:
+
+> **Willow notes**<br>
+> Your agent needs input.
+
+Unnamed sessions still use **PI WEB**. iOS controls the separate “from” line. **Send test notification** uses **Example session** when names are enabled. Turning off notifications clears the preference for that device.
+
+![Push settings with Show session name enabled](docs/notifications.png)
 
 ## What triggers an alert?
 
@@ -46,7 +55,7 @@ A focused, visible session normally mutes its own alerts on that device. The com
 
 ## Privacy and trust
 
-- The encrypted payload contains only the event type and opaque session ID (type alone for a test). No prompt, response, project name, path or sign-in token. Lock-screen viewers can still see that PI WEB is active and what type of event occurred.
+- By default, the encrypted payload contains only the event type and opaque session ID (type alone for a test). **Show session name** adds the title only for the device that opted in. Names, including automatically generated ones, may contain private details visible on your lock screen. No prompt or response is used as a fallback. Turning the setting off affects future alerts, not those already sent.
 - The browser's push provider sees delivery metadata, including timing and the HTTPS origin used as the VAPID contact. The host generates its own keys. The service worker only handles push and clicks; it doesn't intercept page requests, cache PI WEB, or bypass authentication.
 - **Treat everyone with PI WEB access as trusted.** The machine-scoped plugin relies on the host's access controls. Each enrolled device can receive notifications for all local sessions, even after its web login expires. Up to 16 devices can enroll. Delivery is best effort, with a one-hour expiry and no plugin retry queue. Expired subscriptions (404/410) are removed.
 - The host stores keys and subscriptions in `plugin-data/pi-web-push/push.json` under `PI_WEB_DATA_DIR` (default `~/.pi-web`). This file is private (0600), not encrypted at rest. Protect it and its backups like credentials. Never attach it to an issue. Other software running under the same OS account may be able to read it.

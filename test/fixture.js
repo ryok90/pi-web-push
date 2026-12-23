@@ -65,10 +65,12 @@ export async function checkRuns(origin, root) {
   await post('projects', { path: cwd, create: false });
   const { id } = await post('sessions', { cwd });
   assert.ok(id, 'Expected a hosted session');
-  const expected = [{ kind: 'test' }];
+  const sessionName = 'Willow notes';
+  await post(`sessions/${id}/name`, { cwd, name: sessionName });
+  const expected = [{ kind: 'test', sessionName: 'Example session' }];
   for (const [text, kind] of [['finish', 'done'], ['model-error', 'failed'], ['need-input', 'input']]) {
     await post(`sessions/${id}/prompt`, { cwd, text });
-    expected.push({ kind, sessionId: id });
+    expected.push({ kind, sessionId: id, sessionName });
     let rows;
     for (let i = 0; i < 80; i++) {
       rows = (await readFile(join(root, 'received'), 'utf8')).trim().split('\n').map(row => JSON.parse(row));

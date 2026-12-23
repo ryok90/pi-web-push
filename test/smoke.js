@@ -94,29 +94,36 @@ try {
   if (simulate) {
     await panel.getByText('Enable notifications').click();
     await panel.getByText('Enabled on this device.').waitFor();
+    const names = panel.getByRole('checkbox', { name: 'Show session name' });
+    assert.equal(await names.isChecked(), false);
+    await names.check();
+    await panel.getByText('Session names shown on this device.').waitFor();
+    if (process.argv.includes('--screenshot')) await panel.screenshot({ path: 'docs/notifications.png' });
     await panel.getByText('Close', { exact: true }).click();
     await page.getByRole('button', { name: 'Show Actions', exact: true }).first().click();
     await page.getByText('Push notifications', { exact: true }).first().click();
     await panel.getByText('Enabled on this device.').waitFor();
+    assert.equal(await names.isChecked(), true);
     assert.equal(await page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length), 1);
     await panel.getByText('Send test notification').click();
     await panel.getByText(/Test accepted/).waitFor();
     await checkRuns(origin, root);
+    await names.uncheck();
+    await panel.getByText('Session names hidden on this device.').waitFor();
     await panel.getByText('Disable on this device').click();
     await panel.getByText('Off on this device.').waitFor();
-  } else if (process.argv.includes('--screenshot')) {
-    await panel.screenshot({ path: 'docs/notifications.png' });
   }
   await worker.evaluate(async () => {
     let done;
     const event = new Event('push');
-    event.data = { json: () => ({ sessionId: 'demo-1', kind: 'input' }) };
+    event.data = { json: () => ({ sessionId: 'demo-1', kind: 'input', sessionName: 'Willow notes' }) };
     event.waitUntil = p => { done = p; };
     self.registration.showNotification = async (title, options) => { self.alert = { title, options }; };
     self.dispatchEvent(event);
     await done;
   });
   const alert = await worker.evaluate(() => self.alert);
+  assert.equal(alert.title, 'Willow notes');
   assert.equal(alert.options.data.sessionId, 'demo-1');
   assert.match(alert.options.body, /input/);
   const target = await worker.evaluate(async () => {

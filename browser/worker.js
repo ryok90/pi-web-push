@@ -6,8 +6,9 @@ const messages = {
   test: 'Notifications are working.',
 };
 self.addEventListener('push', event => {
-  const { kind, sessionId } = event.data.json();
-  event.waitUntil(self.registration.showNotification('PI WEB', {
+  const { kind, sessionId, sessionName } = event.data.json();
+  const title = typeof sessionName === 'string' ? sessionName.trim() : '';
+  event.waitUntil(self.registration.showNotification(title || 'PI WEB', {
     body: messages[kind] ?? 'Session updated.',
     tag: sessionId ? 'pi-' + sessionId : 'pi-test',
     data: { sessionId },

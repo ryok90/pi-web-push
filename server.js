@@ -42,9 +42,14 @@ export function createPeer({ dataDirectory, logger }, send = sendNotification) {
     save(state.devices.filter(item => item !== device));
     viewing.delete(device.id);
   }
-  async function deliver(device, payload) {
+  async function deliver(device, payload, name) {
+    // Keep the name out of the encrypted payload entirely unless this device
+    // opted in. Missing preferences in v0.1 subscriptions mean private titles.
+    const title = device.showSessionName === true && typeof name === 'string'
+      ? name.replace(/[\p{Cc}\p{Bidi_Control}\s]+/gu, ' ').trim() : '';
+    const body = title ? { ...payload, sessionName: [...title].slice(0, 96).join('') } : payload;
     try {
-      await send(device.subscription, JSON.stringify(payload), {
+      await send(device.subscription, JSON.stringify(body), {
         vapidDetails: { ...state.keys, subject: device.origin },
         TTL: 3600, urgency: payload.kind === 'input' ? 'high' : 'normal', timeout: 8000,
       });
@@ -68,7 +73,7 @@ export function createPeer({ dataDirectory, logger }, send = sendNotification) {
           const active = viewing.get(device.id);
           if (active?.sessionId === sessionId && active.until > Date.now()) continue;
           // Never wait on Apple before releasing Pi's settlement handler.
-          void deliver(device, { sessionId, kind }).catch(() => logger.warn('Push cleanup failed'));
+          void deliver(device, { sessionId, kind }, input.sessionName).catch(() => logger.warn('Push cleanup failed'));
         }
         return null;
       }
@@ -87,7 +92,14 @@ export function createPeer({ dataDirectory, logger }, send = sendNotification) {
           if (device) remove(device);
           return true;
         case 'status': return Boolean(device);
-        case 'test': return device ? deliver(device, { kind: 'test' }) : false;
+        case 'preferences': return { enabled: Boolean(device), showSessionName: device?.showSessionName === true };
+        case 'set-title': {
+          if (!device || typeof input.showSessionName !== 'boolean') throw Error('Invalid notification preference');
+          const next = { ...device, showSessionName: input.showSessionName };
+          save(state.devices.map(item => item === device ? next : item));
+          return next.showSessionName;
+        }
+        case 'test': return device ? deliver(device, { kind: 'test' }, 'Example session') : false;
         case 'view':
           if (!device) return false;
           if (typeof input.sessionId === 'string' && sessionPattern.test(input.sessionId)) {

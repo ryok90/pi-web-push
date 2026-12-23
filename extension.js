@@ -5,8 +5,11 @@ export default function pushExtension(pi) {
   const notify = async (ctx, kind) => {
     try {
       const backend = createCompanionBackend(pi.events, 'pi-web-push');
+      // Only Pi's session name, never a prompt, path or message fallback.
+      const sessionName = ctx.sessionManager.getSessionName();
       await backend.forScope({ kind: 'machine' }).request('notify', {
         sessionId: ctx.sessionManager.getSessionId(), kind,
+        ...(sessionName ? { sessionName: sessionName.slice(0, 512) } : {}),
       });
     } catch {
       // No backend (CLI, plugin disabled, or session closing). Never fail a turn.

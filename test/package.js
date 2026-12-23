@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -30,6 +30,8 @@ export async function installPackage(root) {
   assert.equal((await load(plugin.serverModule)).apiVersion, 5);
   assert.equal((await load(plugin.module)).apiVersion, 5);
   console.log('Verified package contents and script-free install:', pack.id, pack.integrity);
+  // Pass the exact tested archive to the isolated release job. Never repack there.
+  if (process.argv.includes('--keep-archive')) await copyFile(join(root, pack.filename), pack.filename);
   return pkg;
 }
 

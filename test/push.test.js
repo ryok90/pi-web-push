@@ -30,8 +30,9 @@ function fixture(t, send) {
       message.accept(() => ({ forScope: () => ({ request: call }) }));
     } },
   });
-  const emit = (name, event = {}) => hooks.get(name)(event, { sessionManager: { getSessionId: () => 'session-9' } });
-  return { pushes, warnings, call, emit, start, dataDirectory };
+  const sessionManager = { getSessionId: () => 'session-9', getSessionName: () => 'Willow notes' };
+  const emit = (name, event = {}) => hooks.get(name)(event, { sessionManager });
+  return { pushes, warnings, call, emit, start, dataDirectory, sessionManager };
 }
 function device() {
   return {
@@ -105,6 +106,56 @@ test('subscriptions persist privately, deduplicate and can be removed', async t 
   await call('unsubscribe', d);
   assert.equal(await call('status', d), false);
   assert.equal(await call('test', d), false);
+});
+
+test('session names are opt-in per device, survive reload and never leak after opt-out', async t => {
+  const { call, pushes, emit, start, sessionManager } = fixture(t);
+  const { id, ...rest } = device();
+  await call('subscribe', { id, ...rest });
+  await call('subscribe', device());
+  const change = showSessionName => call('set-title', { id, showSessionName });
+  await assert.rejects(change('true'));
+  assert.deepEqual(await call('preferences', { id }), { enabled: true, showSessionName: false });
+  await change(true);
+  assert.deepEqual(await start().request({ scope: { kind: 'machine' }, operation: 'preferences', input: { id } }),
+    { enabled: true, showSessionName: true });
+  const finish = async () => {
+    emit('agent_start');
+    emit('agent_end', { messages: [assistant] });
+    await emit('agent_settled');
+  };
+  const generic = { sessionId: 'session-9', kind: 'done' };
+  await finish();
+  assert.deepEqual(pushes.splice(0), [{ ...generic, sessionName: 'Willow notes' }, generic]);
+  sessionManager.getSessionName = () => '  New\nname  ';
+  await finish();
+  assert.deepEqual(pushes.splice(0), [{ ...generic, sessionName: 'New name' }, generic]);
+  for (const name of [undefined, '  ']) {
+    sessionManager.getSessionName = () => name;
+    await finish();
+    assert.deepEqual(pushes.splice(0), [generic, generic]);
+  }
+  sessionManager.getSessionName = () => 'Private title';
+  await change(false);
+  await finish();
+  assert.deepEqual(pushes, [generic, generic]);
+});
+
+test('re-enrollment clears name consent and old clients keep boolean status', async t => {
+  const { call, pushes } = fixture(t);
+  const d = device();
+  await call('subscribe', d);
+  await call('set-title', { id: d.id, showSessionName: true });
+  await call('test', d);
+  assert.deepEqual(pushes.pop(), { kind: 'test', sessionName: 'Example session' });
+  await call('notify', { sessionId: 'a', kind: 'input', sessionName: '🚲'.repeat(2000) });
+  assert.equal([...pushes.pop().sessionName].length, 96);
+  await call('unsubscribe', d);
+  await assert.rejects(call('set-title', { id: d.id, showSessionName: true }));
+  await call('subscribe', d);
+  assert.equal(await call('status', d), true);
+  await call('notify', { sessionId: 'a', kind: 'failed', sessionName: 'Private' });
+  assert.deepEqual(pushes, [{ sessionId: 'a', kind: 'failed' }]);
 });
 
 test('presence only mutes the matching device and session until expiry', async t => {

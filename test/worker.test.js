@@ -3,6 +3,27 @@ import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 
+test('use a supplied name only as the title; legacy payloads retain PI WEB', async () => {
+  let push, shown;
+  const self = {
+    registration: { showNotification: async (title, options) => { shown = { title, options }; } },
+    addEventListener(name, callback) { if (name === 'push') push = callback; },
+  };
+  runInNewContext(readFileSync(new URL('../browser/worker.js', import.meta.url), 'utf8'), { self, URL });
+  for (const sessionName of [undefined, '  ', 'Willow notes']) {
+    let finished;
+    push({
+      data: { json: () => ({ kind: 'input', sessionId: 'demo', sessionName }) },
+      waitUntil(task) { finished = task; },
+    });
+    await finished;
+    assert.equal(shown.title, sessionName?.trim() || 'PI WEB');
+    assert.equal(shown.options.body, 'Your agent needs input.');
+    assert.equal(shown.options.tag, 'pi-demo');
+    assert.deepEqual({ ...shown.options.data }, { sessionId: 'demo' });
+  }
+});
+
 test('push worker keeps clicks on the HTTPS deployment path and out of the fetch pipeline', async () => {
   const handlers = {};
   let target;
