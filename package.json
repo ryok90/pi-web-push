@@ -9,7 +9,6 @@
   },
   "homepage": "https://github.com/ryok90/pi-web-push#readme",
   "bugs": "https://github.com/ryok90/pi-web-push/issues",
-  "private": true,
   "type": "module",
   "keywords": [
     "pi-package",
