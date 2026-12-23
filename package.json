@@ -1,0 +1,42 @@
+{
+  "name": "pi-web-push",
+  "version": "0.1.0",
+  "description": "Private Web Push alerts for PI WEB sessions",
+  "private": true,
+  "type": "module",
+  "keywords": [
+    "pi-package"
+  ],
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "pi": {
+    "extensions": [
+      "./build/extension.js"
+    ]
+  },
+  "piWeb": {
+    "plugins": [
+      {
+        "id": "pi-web-push",
+        "browserRoot": "browser",
+        "module": "browser/index.js",
+        "serverModule": "server.js",
+        "machineSpecific": true
+      }
+    ]
+  },
+  "scripts": {
+    "build": "esbuild extension.js --bundle --platform=node --format=esm --target=node22 --outfile=build/extension.js",
+    "test": "npm run build && node --test test/*.test.js",
+    "test:smoke": "npm run build && node test/smoke.js"
+  },
+  "dependencies": {
+    "web-push": "4.0.0"
+  },
+  "devDependencies": {
+    "@jmfederico/pi-web": "1.202612.6",
+    "esbuild": "0.28.2",
+    "playwright-core": "1.66.1"
+  }
+}

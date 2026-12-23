@@ -1,0 +1,27 @@
+dialog.pi-push {
+  color-scheme: light dark;
+  background: Canvas;
+  color: CanvasText;
+  padding: 1.25rem;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, transparent);
+  border-radius: 1rem;
+  width: min(23rem, 90vw);
+  box-sizing: border-box;
+  margin: auto;
+  font: 1rem/1.45 system-ui, sans-serif;
+}
+dialog.pi-push::backdrop { background: rgb(0 0 0 / 55%); }
+.pi-push h2 { margin: 0; font-size: 1.25rem; }
+.pi-push [role=status] { font-weight: 600; }
+.pi-push button {
+  font: inherit;
+  border: none;
+  border-radius: .6rem;
+  width: 100%;
+  margin-top: .4rem;
+  padding: .7rem;
+  cursor: pointer;
+}
+.pi-push .primary { color: white; background: #2754b9; }
+.pi-push button:disabled { opacity: .55; }
+.pi-push form { margin: 0; }
