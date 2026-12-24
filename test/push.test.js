@@ -30,7 +30,7 @@ function fixture(t, send) {
       message.accept(() => ({ forScope: () => ({ request: call }) }));
     } },
   });
-  const sessionManager = { getSessionId: () => 'session-9', getSessionName: () => 'Willow notes' };
+  const sessionManager = { getEntries: () => [], getSessionId: () => 'session-9', getSessionName: () => 'Willow notes' };
   const emit = (name, event = {}) => hooks.get(name)(event, { sessionManager });
   return { pushes, warnings, call, emit, start, dataDirectory, sessionManager };
 }
@@ -63,6 +63,33 @@ test('retry, completion, error and abort only notify on final settlement', async
   emit('agent_end', { messages: [assistant] });
   await emit('agent_settled', { aborted: true });
   assert.deepEqual(pushes, [{ kind: 'done', sessionId: 'session-9' }, { kind: 'failed', sessionId: 'session-9' }]);
+});
+
+test('tracked children stay silent, but parents and independent forks still notify', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { call, emit, pushes, sessionManager } = fixture(t);
+  await call('subscribe', device());
+  const marker = { type: 'custom', customType: 'pi-web.subsession.spawned',
+    data: { version: 1, spawnedBySessionId: 'root', spawnedSessionId: 'session-9' } };
+  sessionManager.getEntries = () => [marker];
+  for (const messages of [[assistant], [{ ...assistant, stopReason: 'error' }],
+    [assistant, { role: 'toolResult', details: { interventionRequired: true } }]]) {
+    emit('agent_start');
+    emit('agent_end', { messages });
+    await emit('agent_settled');
+  }
+  emit('ui_prompt_start');
+  t.mock.timers.tick(3100);
+  assert.deepEqual(pushes, []);
+
+  for (const id of ['root', 'fork']) {
+    sessionManager.getSessionId = () => id;
+    sessionManager.getEntries = () => id === 'root' ? [{ type: 'custom', customType: 'pi-web.subsession.link' }] : [marker];
+    emit('agent_start');
+    emit('agent_end', { messages: [assistant] });
+    await emit('agent_settled');
+  }
+  assert.deepEqual(pushes, [{ kind: 'done', sessionId: 'root' }, { kind: 'done', sessionId: 'fork' }]);
 });
 
 test('PI WEB input tools replace completion, without sending sensitive details', async t => {

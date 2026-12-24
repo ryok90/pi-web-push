@@ -1,6 +1,6 @@
 {
   "name": "pi-web-push",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Opt-in Web Push alerts for PI WEB completions, failures and input requests",
   "license": "MIT",
   "repository": {

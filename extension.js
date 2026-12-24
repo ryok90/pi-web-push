@@ -4,11 +4,15 @@ import { createCompanionBackend } from '@jmfederico/pi-web/server-plugin-api';
 export default function pushExtension(pi) {
   const notify = async (ctx, kind) => {
     try {
+      const sessionId = ctx.sessionManager.getSessionId();
+      // Forks can inherit PI WEB's child marker without being tracked children.
+      if (ctx.sessionManager.getEntries().some(entry => entry.type === 'custom' &&
+          entry.customType === 'pi-web.subsession.spawned' && entry.data?.spawnedSessionId === sessionId)) return;
       const backend = createCompanionBackend(pi.events, 'pi-web-push');
       // Only Pi's session name, never a prompt, path or message fallback.
       const sessionName = ctx.sessionManager.getSessionName();
       await backend.forScope({ kind: 'machine' }).request('notify', {
-        sessionId: ctx.sessionManager.getSessionId(), kind,
+        sessionId, kind,
         ...(sessionName ? { sessionName: sessionName.slice(0, 512) } : {}),
       });
     } catch {
